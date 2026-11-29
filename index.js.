@@ -1,0 +1,257 @@
+
+'use strict';
+
+const express = require('express');
+const TelegramBot = require('node-telegram-bot-api');
+
+const app = express();
+app.use(express.json());
+
+const PORT = process.env.PORT || 10000;
+const BOT_TOKEN = process.env.BOT_TOKEN;
+const FOOTBALL_DATA_TOKEN = process.env.FOOTBALL_DATA_TOKEN;
+
+if (!BOT_TOKEN) {
+  throw new Error('BOT_TOKEN manquant dans les variables Render');
+}
+
+const bot = new TelegramBot(BOT_TOKEN, {
+  polling: true
+});
+
+const API = 'https://api.football-data.org/v4';
+
+app.get('/', (req, res) => {
+  res.send('SPORT PULSE AI fonctionne ⚽');
+});
+
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'online',
+    bot: 'Sport Pulse AI',
+    footballDataConfigured: !!FOOTBALL_DATA_TOKEN
+  });
+});
+
+function today() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Abidjan',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
+async function footballRequest(endpoint) {
+  if (!FOOTBALL_DATA_TOKEN) {
+    throw new Error('API football non configurée.');
+  }
+
+  const response = await fetch(API + endpoint, {
+    headers: {
+      'X-Auth-Token': FOOTBALL_DATA_TOKEN
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Football API erreur ${response.status}`
+    );
+  }
+
+  return response.json();
+}
+
+function formatMatch(match) {
+  const home = match.homeTeam?.name || 'Équipe inconnue';
+  const away = match.awayTeam?.name || 'Équipe inconnue';
+  const status = match.status || 'Inconnu';
+
+  let score = 'À jouer';
+
+  if (match.score?.fullTime?.home !== null &&
+      match.score?.fullTime?.home !== undefined) {
+    score = `${match.score.fullTime.home} - ${match.score.fullTime.away}`;
+  }
+
+  return `⚽ ${home} - ${away}\n📊 Score : ${score}\n📌 Statut : ${status}`;
+}
+
+bot.onText(/^\/start$/, async (msg) => {
+  const text = `
+⚽ BIENVENUE SUR SPORT PULSE AI
+
+Votre assistant intelligent d'analyse sportive.
+
+📊 Statistiques football
+📈 Forme des équipes
+🎯 Analyse des matchs
+⚡ Matchs en direct
+🧠 Aide à la décision
+
+Utilisez /help pour découvrir les commandes.
+
+⚠️ Les analyses ne garantissent aucun gain.
+`;
+
+  await bot.sendMessage(msg.chat.id, text);
+});
+
+bot.onText(/^\/help$/, async (msg) => {
+  const text = `
+📚 COMMANDES SPORT PULSE AI
+
+/start - Démarrer le bot
+/help - Aide
+/matchs - Matchs du jour
+/live - Matchs en direct
+/analyse - Analyser une affiche
+/forme - Forme des équipes
+/stats - Statistiques
+/value - Recherche de value bets
+/safe - Sélections prudentes
+/coupon - Construire un coupon
+/fifa - Football virtuel
+
+🚀 Version initiale en développement.
+`;
+
+  await bot.sendMessage(msg.chat.id, text);
+});
+
+bot.onText(/^\/matchs$/, async (msg) => {
+  const chatId = msg.chat.id;
+
+  await bot.sendMessage(chatId, '🔎 Recherche des matchs du jour...');
+
+  try {
+    const date = today();
+
+    const data = await footballRequest(
+      `/matches?dateFrom=${date}&dateTo=${date}`
+    );
+
+    if (!data.matches?.length) {
+      return bot.sendMessage(
+        chatId,
+        'Aucun match trouvé pour aujourd’hui dans les compétitions accessibles à notre API.'
+      );
+    }
+
+    const matches = data.matches.slice(0, 25);
+
+    const result = matches.map(formatMatch).join('\n\n');
+
+    await bot.sendMessage(
+      chatId,
+      `⚽ MATCHS DU ${date}\n\n${result}`
+    );
+
+  } catch (error) {
+    console.error(error);
+    await bot.sendMessage(
+      chatId,
+      `❌ ${error.message}`
+    );
+  }
+});
+
+bot.onText(/^\/live$/, async (msg) => {
+  const chatId = msg.chat.id;
+
+  try {
+    const data = await footballRequest('/matches');
+
+    const matches = (data.matches || []).filter(
+      match => match.status === 'IN_PLAY' ||
+               match.status === 'PAUSED'
+    );
+
+    if (!matches.length) {
+      return bot.sendMessage(
+        chatId,
+        '⚽ Aucun match en direct disponible actuellement.'
+      );
+    }
+
+    await bot.sendMessage(
+      chatId,
+      '🔴 MATCHS EN DIRECT\n\n' +
+      matches.slice(0, 20).map(formatMatch).join('\n\n')
+    );
+
+  } catch (error) {
+    console.error(error);
+    await bot.sendMessage(
+      chatId,
+      '❌ Impossible de récupérer les matchs en direct.'
+    );
+  }
+});
+
+bot.onText(/^\/analyse(?:\s+(.+))?$/, async (msg, match) => {
+  const chatId = msg.chat.id;
+  const teams = match[1];
+
+  if (!teams) {
+    return bot.sendMessage(
+      chatId,
+      '📊 Pour commencer, consulte /matchs puis envoie :\n/analyse Équipe A vs Équipe B'
+    );
+  }
+
+  await bot.sendMessage(
+    chatId,
+    `🔎 Affiche reçue : ${teams}\n\nLa recherche statistique détaillée sera activée dans la prochaine version. Aucune probabilité ne sera inventée.`
+  );
+});
+
+bot.onText(/^\/forme$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '📈 Module de forme des équipes en préparation.'
+  );
+});
+
+bot.onText(/^\/stats$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '📊 Module de statistiques détaillées en préparation.'
+  );
+});
+
+bot.onText(/^\/value$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '🎯 Le module value bets sera activé après connexion aux données de cotes vérifiées.'
+  );
+});
+
+bot.onText(/^\/safe$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '🛡️ Le module de sélection prudente est en préparation. Aucun pari sans données suffisantes.'
+  );
+});
+
+bot.onText(/^\/coupon$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '🎟️ Le générateur de coupons sera activé après validation des analyses et des cotes.'
+  );
+});
+
+bot.onText(/^\/fifa$/, async (msg) => {
+  bot.sendMessage(
+    msg.chat.id,
+    '🎮 Le module de football virtuel FIFA est en préparation.'
+  );
+});
+
+bot.on('polling_error', (error) => {
+  console.error('Telegram polling:', error.message);
+});
+
+app.listen(PORT, () => {
+  console.log(`SPORT PULSE AI actif sur le port ${PORT}`);
+});
