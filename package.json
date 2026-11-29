@@ -1,0 +1,14 @@
+
+{
+  "name": "sport-pulse-ai",
+  "version": "1.0.0",
+  "description": "Bot Telegram intelligent d'analyse sportive",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "node-telegram-bot-api": "^0.66.0"
+  }
+}
